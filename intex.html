@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Dienstplan – Berliner Feuerwehr</title>
+
+  <!-- Apple Web-App / Safari "Zum Home-Bildschirm" Meta-Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dienstplan" />
+  <meta name="theme-color" content="#0f0f0f" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Barlow Condensed (für Header/Logo-Titel) + Inter (für beste Lesbarkeit) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-main: #0f0f0f;
+      --bg-card: #1d1d1f;
+      --bg-card-hover: #262629;
+      --accent-orange: #ea580c;
+      --accent-orange-light: #f97316;
+      --day-gold-start: #c99c2c;
+      --day-gold-end: #d99b1c;
+      --night-blue-deep: #0b3a66;
+      --night-blue-mid: #12508a;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-main);
+      color: #f4f4f5;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overscroll-behavior-y: contain;
+    }
+
+    /* Safe-Area für iPhone Notch / Dynamic Island / Home Indicator */
+    .safe-top {
+      padding-top: max(1rem, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+    }
+
+    /* Spalten-Raster exakt wie im Screenshot: Datum | Tag | 1 | 2 | 3 | 4 */
+    .calendar-grid {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) 38px 38px 38px 38px;
+      gap: 6px;
+      align-items: center;
+    }
+
+    @media (min-width: 390px) {
+      .calendar-grid {
+        grid-template-columns: 48px minmax(0, 1fr) 42px 42px 42px 42px;
+        gap: 7px;
+      }
+    }
+
+    /* Goldene Tagdienst-Kachel */
+    .shift-day {
+      background: linear-gradient(145deg, #d9a72c 0%, #b88918 100%);
+      box-shadow: 0 2px 8px rgba(217, 155, 28, 0.25);
+    }
+
+    /* Blauer Nachtdienst-Balken über 2 Kalendertage */
+    .shift-night-start {
+      background: linear-gradient(180deg, rgba(13, 59, 102, 0.05) 0%, #0e467a 30%, #12508a 100%);
+      border-top-left-radius: 6px;
+      border-top-right-radius: 6px;
+    }
+
+    .shift-night-end {
+      background: linear-gradient(180deg, #12508a 0%, #0e467a 65%, rgba(13, 59, 102, 0.05) 100%);
+      border-bottom-left-radius: 6px;
+      border-bottom-right-radius: 6px;
+    }
+
+    /* 24h-Dienst in kräftigem Violett mit Glow und klarer "24" */
+    .shift-24h {
+      background: linear-gradient(145deg, #9333ea 0%, #6d28d9 100%);
+      box-shadow: 0 2px 10px rgba(139, 92, 246, 0.45);
+      border: 1px solid rgba(196, 181, 253, 0.45);
+    }
+
+    /* Mond-Icon schwebend auf der Naht zwischen Nacht-Teil 1 und Nacht-Teil 2 */
+    .night-moon-anchor {
+      position: absolute;
+      left: 50%;
+      bottom: -14px; /* ragt exakt in die nächste Zeile hinein */
+      transform: translateX(-50%);
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    /* Dezent hervorgehobene Zeilen für Wochenende */
+    .row-weekend .pill-bg {
+      background-color: #242428;
+    }
+
+    /* Bottom Sheet Animation */
+    .sheet-backdrop {
+      transition: opacity 0.22s ease;
+    }
+    .sheet-panel {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Dezente Scrollbar */
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f0f0f;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2c2c2e;
+      border-radius: 999px;
+    }
+
+    /* Horizontale Apple-Karten-Leiste mit Snap-Scrolling */
+    .apple-cards-strip {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding: 4px 2px 10px 2px;
+    }
+    .apple-cards-strip::-webkit-scrollbar {
+      display: none;
+    }
+    .apple-card-item {
+      scroll-snap-align: center;
+      flex: 0 0 112px;
+      transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+    }
+    .apple-card-item.is-selected {
+      border-color: #f97316;
+      background-color: #261e18;
+      transform: translateY(-2px);
+      box-shadow: 0 6px 18px rgba(249, 115, 22, 0.2);
+    }
+
+    /* Markante Feuerwehr-Schriftart für den Kopfbereich */
+    .font-display {
+      font-family: 'Barlow Condensed', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Dezenter Glow für das Berliner Feuerwehr Logo auf dunklem Hintergrund */
+    .bf-logo-frame {
+      filter: drop-shadow(0 4px 14px rgba(230, 0, 26, 0.35));
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-orange-500/30">
+
+  <!-- Haupt-Container (Mobile-First, zentriert für Desktop-Ansicht) -->
+  <div class="mx-auto max-w-md min-h-screen flex flex-col px-2.5 safe-bottom">
+
+    <!-- Sticky Header & Spaltenköpfe -->
+    <header class="sticky top-0 z-30 bg-[#0f0f0f]/95 backdrop-blur-md pb-2 safe-top border-b border-white/5">
+
+      <!-- Berliner Feuerwehr Logo (Inline-SVG, offline-fähig) & Titel -->
+      <div class="flex items-center justify-center gap-3.5 mb-3">
+        <!-- Modernes Berliner Feuerwehr Emblem -->
+        <div class="shrink-0 w-[56px] h-[56px] rounded-2xl overflow-hidden bg-[#E6001A] border border-white/20 flex items-center justify-center bf-logo-frame">
+          <svg viewBox="0 0 64 64" class="w-11 h-11" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Berliner Feuerwehr Emblem">
+            <!-- Schild-Kontur -->
+            <path d="M12 10H52V31C52 44.5 41.5 52.5 32 56C22.5 52.5 12 44.5 12 31V10Z" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-width="2.6" stroke-linejoin="round"/>
+            <!-- Stilisierte Flamme -->
+            <path d="M32 16C32 16 42.5 24.8 42.5 34.2C42.5 40.3 37.8 44.8 32 44.8C26.2 44.8 21.5 40.3 21.5 34.2C21.5 30.8 23.1 27.6 25.1 25.2C25 27.8 26.4 29.4 27.6 30C27.2 25.2 29.2 19.6 32 16Z" fill="#FFFFFF"/>
+            <!-- Innerer roter Kern / Dynamik -->
+            <path d="M32 29.2C32 29.2 36.2 32.8 36.2 36.5C36.2 38.9 34.3 40.8 32 40.8C29.7 40.8 27.8 38.9 27.8 36.5C27.8 34.2 30 31.4 32 29.2Z" fill="#E6001A"/>
+          </svg>
+        </div>
+
+        <div class="leading-none text-left">
+          <p class="font-display text-[15px] font-semibold uppercase tracking-[0.18em] text-[#E6001A] mb-0.5">
+            Berliner <span class="text-white">Feuerwehr</span>
+          </p>
+          <h1 class="font-display text-[36px] font-bold tracking-wide text-white leading-[0.92] uppercase">
+            Dienstplan
+          </h1>
+        </div>
+      </div>
+
+      <!-- Monatsnavigation im orangen Rahmen -->
+      <div class="flex items-center justify-center gap-2 mb-3">
+        <div class="flex items-center border border-[#ea580c] rounded-lg overflow-hidden bg-[#141416] w-full max-w-[290px]">
+          <button id="prevMonthBtn" type="button" aria-label="Vorheriger Monat"
+                  class="px-3.5 py-2 text-zinc-200 hover:bg-orange-500/20 active:bg-orange-500/30 transition border-r border-[#ea580c] flex items-center justify-center">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+
+          <button id="monthLabelBtn" type="button" title="Tippen für Dezember 2026"
+                  class="flex-1 py-2 text-center text-[15px] font-medium text-[#f97316] tracking-wide hover:bg-orange-500/10 active:bg-orange-500/20 transition">
+            Dezember 2026
+          </button>
+
+          <button id="nextMonthBtn" type="button" aria-label="Nächster Monat"
+                  class="px-3.5 py-2 text-zinc-200 hover:bg-orange-500/20 active:bg-orange-500/30 transition border-l border-[#ea580c] flex items-center justify-center">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Kleiner "Heute"-Button (Dez 2026 / Referenztag) -->
+        <button id="todayBtn" type="button"
+                class="px-2.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-200 bg-[#1d1d1f] border border-zinc-700 rounded-lg hover:border-[#ea580c] active:bg-orange-500/20 transition shrink-0">
+          Heute
+        </button>
+      </div>
+
+      <!-- Spaltenköpfe mit orangem Rand: Datum | Tag | 1 | 2 | 3 | 4 -->
+      <div id="gridHeaderRow" class="calendar-grid text-[13px] font-medium text-[#f97316]">
+        <div class="border border-[#ea580c] rounded-lg py-1.5 text-center bg-[#141416] text-[11.5px]">Datum</div>
+        <div class="border border-[#ea580c] rounded-lg py-1.5 text-center bg-[#141416]">Tag</div>
+        <button type="button" data-open-tour="1" title="Tour 1 einzeln öffnen"
+                class="tour-header-btn border border-[#ea580c] rounded-lg py-1.5 text-center bg-[#141416] hover:bg-orange-500/20 active:bg-orange-500/30 transition font-semibold">1</button>
+        <button type="button" data-open-tour="2" title="Tour 2 einzeln öffnen"
+                class="tour-header-btn border border-[#ea580c] rounded-lg py-1.5 text-center bg-[#141416] hover:bg-orange-500/20 active:bg-orange-500/30 transition font-semibold">2</button>
+        <button type="button" data-open-tour="3" title="Tour 3 einzeln öffnen"
+                class="tour-header-btn border border-[#ea580c] rounded-lg py-1.5 text-center bg-[#141416] hover:bg-orange-500/20 active:bg-orange-500/30 transition font-semibold">3</button>
+        <button type="button" data-open-tour="4" title="Tour 4 einzeln öffnen"
+                class="tour-header-btn border border-[#ea580c] rounded-lg py-1.5 text-center bg-[#141416] hover:bg-orange-500/20 active:bg-orange-500/30 transition font-semibold">4</button>
+      </div>
+
+      <!-- Kompakter Umschalter: Gesamtübersicht / Tour 1–4 -->
+      <div class="mt-2 flex items-center gap-1.5 bg-[#141416] border border-white/10 rounded-xl p-1">
+        <button type="button" id="viewAllBtn"
+                class="flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition bg-[#ea580c] text-white">
+          Alle 4
+        </button>
+        <button type="button" data-switch-tour="1"
+                class="tour-switch-btn flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition text-zinc-300 hover:bg-white/5">
+          T1
+        </button>
+        <button type="button" data-switch-tour="2"
+                class="tour-switch-btn flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition text-zinc-300 hover:bg-white/5">
+          T2
+        </button>
+        <button type="button" data-switch-tour="3"
+                class="tour-switch-btn flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition text-zinc-300 hover:bg-white/5">
+          T3
+        </button>
+        <button type="button" data-switch-tour="4"
+                class="tour-switch-btn flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition text-zinc-300 hover:bg-white/5">
+          T4
+        </button>
+      </div>
+    </header>
+
+    <!-- Monatsliste (Gesamtübersicht) -->
+    <main id="calendarBody" class="flex-1 pt-2 pb-6 space-y-[4px]">
+      <!-- Wird dynamisch per JavaScript gerendert -->
+    </main>
+
+    <!-- Einzelansicht einer Tour (Apple-Karten-Leiste + Notizen & Termine pro Tour) -->
+    <main id="tourDetailView" class="hidden flex-1 pt-3 pb-6 space-y-4">
+      <!-- Zurück-Leiste & Tour-Titel -->
+      <div class="flex items-center justify-between gap-2">
+        <button id="backToAllBtn" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1d1d1f] border border-white/10 text-zinc-200 hover:border-[#ea580c] text-xs font-semibold transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          Übersicht
+        </button>
+        <div class="text-right">
+          <h2 id="tourDetailTitle" class="text-base font-bold text-white leading-tight">Tour 1</h2>
+          <p id="tourDetailSubtitle" class="text-[11px] text-zinc-400">Einzelansicht &amp; Notizen</p>
+        </div>
+      </div>
+
+      <!-- Horizontale, wischbare Apple-Karten-Leiste -->
+      <section>
+        <div class="flex items-center justify-between px-1 mb-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Monatsverlauf (wischen)</span>
+          <span id="tourStripMonthHint" class="text-[11px] text-[#f97316] font-medium">Dezember 2026</span>
+        </div>
+        <div id="tourCardsStrip" class="apple-cards-strip">
+          <!-- Dynamisch befüllt -->
+        </div>
+      </section>
+
+      <!-- Detail-Karte für den ausgewählten Tag dieser Tour -->
+      <section id="tourSelectedDayCard" class="bg-[#18181b] border border-white/10 rounded-2xl p-4 space-y-3 shadow-lg">
+        <!-- Dynamisch befüllt -->
+      </section>
+
+      <!-- Tagesbezogene Termine & Infos für DIESE Tour -->
+      <section class="bg-[#18181b] border border-white/10 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 id="tourDayEventsHeading" class="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+            Termine &amp; Infos für Tour 1
+          </h3>
+          <span id="tourDayEventsDateBadge" class="text-[11px] font-medium text-[#f97316] bg-orange-500/10 px-2 py-0.5 rounded-full">17.12.2026</span>
+        </div>
+
+        <div id="tourDayEventsList" class="space-y-2">
+          <!-- Dynamisch befüllt -->
+        </div>
+
+        <form id="tourAddEventForm" class="space-y-2 bg-[#111113] p-3 rounded-2xl border border-white/5">
+          <div class="flex gap-2">
+            <input id="tourEventTitleInput" type="text" placeholder="Termin / private Info" required
+                   class="flex-1 bg-[#1f1f23] text-white placeholder-zinc-500 text-sm rounded-xl px-3 py-2.5 border border-zinc-700 focus:outline-none focus:border-[#f97316]" />
+            <input id="tourEventTimeInput" type="time" aria-label="Uhrzeit (optional)"
+                   class="w-[96px] bg-[#1f1f23] text-white text-sm rounded-xl px-2 py-2.5 border border-zinc-700 focus:outline-none focus:border-[#f97316]" />
+          </div>
+          <div class="flex gap-2">
+            <input id="tourEventNoteInput" type="text" placeholder="Notiz / Details (optional)"
+                   class="flex-1 bg-[#1f1f23] text-white placeholder-zinc-500 text-xs rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-[#f97316]" />
+            <button type="submit"
+                    class="px-4 py-2 rounded-xl bg-[#ea580c] hover:bg-[#f97316] active:scale-[0.98] text-white text-sm font-semibold transition shrink-0">
+              Speichern
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Allgemeine Tour-Notizen (dauerhaft pro Tour gespeichert) -->
+      <section class="bg-[#18181b] border border-white/10 rounded-2xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 id="tourGeneralNotesHeading" class="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+            Allgemeine Notizen – Tour 1
+          </h3>
+          <span id="tourNotesSavedBadge" class="text-[10.5px] text-emerald-400 opacity-0 transition">Gespeichert</span>
+        </div>
+        <textarea id="tourGeneralNotesInput" rows="4"
+                  placeholder="Platz für dauerhafte Infos zu dieser Tour (z. B. Kameraden, Absprachen, Telefonnummern, Tauschwünsche, Besonderheiten)…"
+                  class="w-full bg-[#111113] text-zinc-100 placeholder-zinc-500 text-sm rounded-xl p-3 border border-zinc-700/80 focus:outline-none focus:border-[#f97316] resize-y"></textarea>
+        <p class="text-[10.5px] text-zinc-500">Wird automatisch lokal auf deinem Gerät für diese Tour gespeichert.</p>
+      </section>
+    </main>
+
+    <!-- Kompakte Legende unten -->
+    <footer class="mt-2 pt-3 pb-2 border-t border-white/10 text-[11px] text-zinc-400 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+      <div class="flex items-center gap-1.5">
+        <span class="w-4 h-4 rounded shift-day inline-flex items-center justify-center">
+          <svg class="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </span>
+        <span>Tagdienst</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-4 h-4 rounded bg-[#12508a] inline-flex items-center justify-center">
+          <svg class="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </span>
+        <span>Nachtdienst (2 Tage)</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-4 h-4 rounded shift-24h inline-flex items-center justify-center text-[9px] font-bold text-white leading-none">24</span>
+        <span>24h-Dienst</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-[#f97316] inline-block"></span>
+        <span>Termin / angepasst</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Bottom-Sheet / Modal für Tagesdetails & Private Termine -->
+  <div id="dayModal" class="fixed inset-0 z-50 hidden" aria-hidden="true">
+    <!-- Backdrop -->
+    <div id="modalBackdrop" class="sheet-backdrop absolute inset-0 bg-black/75 backdrop-blur-sm opacity-0"></div>
+
+    <!-- Sheet Panel -->
+    <div class="absolute inset-x-0 bottom-0 flex justify-center pointer-events-none">
+      <div id="modalPanel"
+           class="sheet-panel pointer-events-auto w-full max-w-md bg-[#18181b] border-t border-white/10 rounded-t-3xl shadow-2xl max-h-[88vh] flex flex-col transform translate-y-full safe-bottom">
+
+        <!-- Drag Handle -->
+        <div class="flex justify-center pt-3 pb-1 shrink-0">
+          <div class="w-10 h-1 rounded-full bg-zinc-600"></div>
+        </div>
+
+        <!-- Modal Header -->
+        <div class="flex items-center justify-between px-5 pt-2 pb-3 border-b border-white/10 shrink-0">
+          <div>
+            <p id="modalWeekday" class="text-xs font-medium uppercase tracking-wider text-[#f97316]">Donnerstag</p>
+            <h2 id="modalDateTitle" class="text-xl font-bold text-white leading-tight">17. Dezember 2026</h2>
+          </div>
+          <button id="closeModalBtn" type="button" aria-label="Schließen"
+                  class="w-9 h-9 rounded-full bg-[#27272a] text-zinc-300 hover:text-white hover:bg-zinc-600 flex items-center justify-center transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Scrollbarer Inhalt -->
+        <div class="overflow-y-auto px-5 py-4 space-y-5 flex-1">
+
+          <!-- Sektion 1: Alle 4 Touren & Dynamische Ablösung -->
+          <section>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2.5">
+              Dienstübersicht & Ablösung
+            </h3>
+            <div id="modalToursList" class="space-y-2.5">
+              <!-- Dynamisch befüllt -->
+            </div>
+          </section>
+
+          <!-- Sektion 2: Private Termine -->
+          <section class="pt-2 border-t border-white/10">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2.5">
+              Private Termine
+            </h3>
+
+            <!-- Liste gespeicherter Termine -->
+            <div id="modalEventsList" class="space-y-2 mb-3">
+              <!-- Dynamisch befüllt -->
+            </div>
+
+            <!-- Formular: Neuen Termin hinzufügen -->
+            <form id="addEventForm" class="space-y-2 bg-[#111113] p-3 rounded-2xl border border-white/5">
+              <div class="flex gap-2">
+                <input id="eventTitleInput" type="text" placeholder="Termin (z. B. Zahnarzt, Sport)" required
+                       class="flex-1 bg-[#1f1f23] text-white placeholder-zinc-500 text-sm rounded-xl px-3 py-2.5 border border-zinc-700 focus:outline-none focus:border-[#f97316]" />
+                <input id="eventTimeInput" type="time" aria-label="Uhrzeit (optional)"
+                       class="w-[96px] bg-[#1f1f23] text-white text-sm rounded-xl px-2 py-2.5 border border-zinc-700 focus:outline-none focus:border-[#f97316]" />
+              </div>
+              <div class="flex gap-2">
+                <input id="eventNoteInput" type="text" placeholder="Notiz (optional)"
+                       class="flex-1 bg-[#1f1f23] text-white placeholder-zinc-500 text-xs rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-[#f97316]" />
+                <button type="submit"
+                        class="px-4 py-2 rounded-xl bg-[#ea580c] hover:bg-[#f97316] active:scale-[0.98] text-white text-sm font-semibold transition shrink-0">
+                  Hinzufügen
+                </button>
+              </div>
+            </form>
+          </section>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Feuerwehr-Dienstkalender (Berufsfeuerwehr Berlin)
+     * Fester 8-Tage-Rhythmus mit bestätigtem Bezugspunkt: 17.12.2026
+     */
+
+    const MONTH_NAMES = [
+      'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+      'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'
+    ];
+
+    const WEEKDAY_NAMES = [
+      'Sonntag', 'Montag', 'Dienstag', 'Mittwoch',
+      'Donnerstag', 'Freitag', 'Samstag'
+    ];
+
+    // Fester Bezugspunkt: 17.12.2026 (Monat ist 0-basiert: 11 = Dezember)
+    const ANCHOR_UTC = Date.UTC(2026, 11, 17);
+
+    // Bestätigte Zyklustage am 17.12.2026
+    const TOUR_START_CYCLES = {
+      1: 4, // Tour 1: Zyklustag 4 (2. Tagdienst)
+      2: 2, // Tour 2: Zyklustag 2 (1. Nachtdienst - Beginn)
+      3: 8, // Tour 3: Zyklustag 8 (2. freier Tag)
+      4: 6  // Tour 4: Zyklustag 6 (2. Nachtdienst - Ende)
+    };
+
+    // Definition der 8 Zyklustage
+    const CYCLE_DEFINITIONS = {
+      1: { type: 'day',         short: 'T', label: 'Tagdienst',   detail: '1. Tagdienst' },
+      2: { type: 'night_start', short: 'N', label: 'Nachtdienst', detail: '1. Nachtdienst (Beginn)' },
+      3: { type: 'night_end',   short: 'N', label: 'Nachtdienst', detail: '1. Nachtdienst (Ende)' },
+      4: { type: 'day',         short: 'T', label: 'Tagdienst',   detail: '2. Tagdienst' },
+      5: { type: 'night_start', short: 'N', label: 'Nachtdienst', detail: '2. Nachtdienst (Beginn)' },
+      6: { type: 'night_end',   short: 'N', label: 'Nachtdienst', detail: '2. Nachtdienst (Ende)' },
+      7: { type: 'off',         short: 'F', label: 'Frei',        detail: '1. freier Tag' },
+      8: { type: 'off',         short: 'F', label: 'Frei',        detail: '2. freier Tag' }
+    };
+
+    const STORAGE_KEY = 'bf_berlin_dienstplan_events_v1';
+    const TOUR_EVENTS_STORAGE_PREFIX = 'bf_berlin_tour_events_v1_';
+    const TOUR_NOTES_STORAGE_PREFIX = 'bf_berlin_tour_notes_v1_';
+    const OVERRIDES_STORAGE_KEY = 'fw_overrides';
+
+    // Aktueller Zustand: startet im Dezember 2026
+    let currentYear = 2026;
+    let currentMonth = 11; // 0-basiert -> 11 = Dezember
+    let selectedDateKey = null;
+
+    // Zustand für Einzelansicht pro Tour
+    let activeTourView = null; // null = Gesamtübersicht, 1..4 = Einzelansicht
+    let selectedTourDay = 17;  // Ausgewählter Tag in der horizontalen Apple-Karten-Leiste
+
+    // SVG Icons
+    const SUN_ICON = `
+      <svg class="w-5 h-5 text-white drop-shadow-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+      </svg>
+    `;
+
+    const MOON_ICON = `
+      <svg class="w-5 h-5 text-white drop-shadow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+      </svg>
+    `;
+
+    // Zeitzonensichere Berechnung des Zyklustags (1..8) für eine Tour an einem Datum
+    function getCycleDay(year, month, day, tourNumber) {
+      const targetUtc = Date.UTC(year, month, day);
+      const diffDays = Math.round((targetUtc - ANCHOR_UTC) / 86400000);
+      const startCycle = TOUR_START_CYCLES[tourNumber];
+      return (((startCycle - 1 + diffDays) % 8) + 8) % 8 + 1;
+    }
+
+    // Formatierung als YYYY-MM-DD für localStorage
+    function formatDateKey(year, month, day) {
+      const m = String(month + 1).padStart(2, '0');
+      const d = String(day).padStart(2, '0');
+      return `${year}-${m}-${d}`;
+    }
+
+    // Prüfen, ob ein Datum der 17.12.2026 (Referenztag) ist
+    function isAnchorDate(year, month, day) {
+      return year === 2026 && month === 11 && day === 17;
+    }
+
+    // Private Termine aus localStorage laden
+    function loadEvents() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        console.error('Fehler beim Laden der Termine:', e);
+        return {};
+      }
+    }
+
+    // Private Termine in localStorage speichern
+    function saveEvents(eventsObj) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(eventsObj));
+      } catch (e) {
+        console.error('Fehler beim Speichern der Termine:', e);
+      }
+    }
+
+    // Tour-spezifische Tagestermine laden / speichern (getrennt pro Tour)
+    function loadTourEvents(tourNumber) {
+      try {
+        const raw = localStorage.getItem(TOUR_EVENTS_STORAGE_PREFIX + tourNumber);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        console.error('Fehler beim Laden der Tour-Termine:', e);
+        return {};
+      }
+    }
+
+    function saveTourEvents(tourNumber, eventsObj) {
+      try {
+        localStorage.setItem(TOUR_EVENTS_STORAGE_PREFIX + tourNumber, JSON.stringify(eventsObj));
+      } catch (e) {
+        console.error('Fehler beim Speichern der Tour-Termine:', e);
+      }
+    }
+
+    // Allgemeine Notizen einer Tour laden / speichern (getrennt pro Tour)
+    function loadTourGeneralNotes(tourNumber) {
+      try {
+        return localStorage.getItem(TOUR_NOTES_STORAGE_PREFIX + tourNumber) || '';
+      } catch (e) {
+        console.error('Fehler beim Laden der Tour-Notizen:', e);
+        return '';
+      }
+    }
+
+    function saveTourGeneralNotes(tourNumber, text) {
+      try {
+        localStorage.setItem(TOUR_NOTES_STORAGE_PREFIX + tourNumber, text);
+      } catch (e) {
+        console.error('Fehler beim Speichern der Tour-Notizen:', e);
+      }
+    }
+
+    // Manuelle Dienst-Überschreibungen (Overrides) laden / speichern
+    function loadOverrides() {
+      try {
+        const raw = localStorage.getItem(OVERRIDES_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        console.error('Fehler beim Laden der Dienst-Änderungen:', e);
+        return {};
+      }
+    }
+
+    function saveOverrides(overridesObj) {
+      try {
+        localStorage.setItem(OVERRIDES_STORAGE_KEY, JSON.stringify(overridesObj));
+      } catch (e) {
+        console.error('Fehler beim Speichern der Dienst-Änderungen:', e);
+      }
+    }
+
+    function getOverrideKey(dateKey, tourNumber) {
+      return `${dateKey}_T${tourNumber}`;
+    }
+
+    function getOverride(dateKey, tourNumber) {
+      const overrides = loadOverrides();
+      return overrides[getOverrideKey(dateKey, tourNumber)] || null;
+    }
+
+    function setOverride(dateKey, tourNumber, type) {
+      const overrides = loadOverrides();
+      const key = getOverrideKey(dateKey, tourNumber);
+      if (!type || type === 'standard') {
+        delete overrides[key];
+      } else {
+        overrides[key] = type; // 'day' | 'night' | '24h' | 'off'
+      }
+      saveOverrides(overrides);
+    }
+
+    /**
+     * Liefert den effektiven Dienst (inkl. möglicher manueller Überschreibung)
+     */
+    function getEffectiveShift(year, month, day, tourNumber) {
+      const cDay = getCycleDay(year, month, day, tourNumber);
+      const baseDef = CYCLE_DEFINITIONS[cDay];
+      const dateKey = formatDateKey(year, month, day);
+      const override = getOverride(dateKey, tourNumber);
+
+      if (!override) {
+        return {
+          ...baseDef,
+          cDay,
+          isOverride: false,
+          overrideType: null
+        };
+      }
+
+      const map = {
+        day:   { type: 'day',   short: 'T',  label: 'Tagdienst',   detail: 'Manuell: Tagdienst' },
+        night: { type: 'night', short: 'N',  label: 'Nachtdienst', detail: 'Manuell: Nachtdienst' },
+        '24h': { type: '24h',   short: '24', label: '24h-Dienst',  detail: '24h-Dienst (Tag + Nacht)' },
+        off:   { type: 'off',   short: 'F',  label: 'Frei',        detail: 'Manuell: Frei' }
+      };
+
+      return {
+        ...(map[override] || baseDef),
+        cDay,
+        isOverride: true,
+        overrideType: override
+      };
+    }
+
+    /**
+     * Verschiebt den Dienst von sourceTour nach targetTour (oder tauscht / kombiniert zu 24h)
+     */
+    function moveShiftToTour(year, month, day, sourceTour, targetTour) {
+      if (sourceTour === targetTour) return;
+      const dateKey = formatDateKey(year, month, day);
+      const src = getEffectiveShift(year, month, day, sourceTour);
+      const dst = getEffectiveShift(year, month, day, targetTour);
+
+      // Ausgangsdienst normalisieren
+      const srcKind = (src.type === 'night_start' || src.type === 'night_end' || src.type === 'night')
+        ? 'night'
+        : src.type;
+      const dstKind = (dst.type === 'night_start' || dst.type === 'night_end' || dst.type === 'night')
+        ? 'night'
+        : dst.type;
+
+      if (srcKind === 'off') {
+        return; // Kein Dienst zum Verschieben
+      }
+
+      // Wenn Ziel-Tour Tagdienst hat und Nachtdienst dazu kommt (oder umgekehrt) -> automatisch 24h-Dienst!
+      if ((srcKind === 'day' && dstKind === 'night') || (srcKind === 'night' && dstKind === 'day')) {
+        setOverride(dateKey, targetTour, '24h');
+      } else {
+        setOverride(dateKey, targetTour, srcKind);
+      }
+
+      // Ausgangs-Tour wird auf Frei gesetzt
+      setOverride(dateKey, sourceTour, 'off');
+    }
+
+    /**
+     * Dynamische Ablöse-Ermittlung aus dem gemeinsamen 8-Tage-Rhythmus:
+     * - Ein Tagdienst (Zyklustag 1 oder 4) löst die Tour ab, die an diesem Tag
+     *   ihren Nachtdienst beendet (Zyklustag 3 oder 6), und wird abgelöst von der Tour,
+     *   die an diesem Tag ihren Nachtdienst beginnt (Zyklustag 2 oder 5).
+     * - Ein Nachtdienst-Beginn (Zyklustag 2 oder 5) löst den heutigen Tagdienst ab
+     *   (Zyklustag 1 oder 4) und wird am nächsten Tag vom dortigen Tagdienst abgelöst.
+     * - Ein Nachtdienst-Ende (Zyklustag 3 oder 6) hat am Vortag den Tagdienst abgelöst
+     *   und wird heute vom Tagdienst (Zyklustag 1 oder 4) abgelöst.
+     */
+    function getReliefInfo(year, month, day, tourNumber) {
+      const cDay = getCycleDay(year, month, day, tourNumber);
+
+      // Hilfsfunktion: Welche Tour hat an (y,m,d) einen bestimmten Zyklustag-Typ?
+      const findTourWithTypes = (y, m, d, types) => {
+        for (let t = 1; t <= 4; t++) {
+          if (t === tourNumber) continue;
+          const tc = getCycleDay(y, m, d, t);
+          if (types.includes(CYCLE_DEFINITIONS[tc].type)) {
+            return `Tour ${t}`;
+          }
+        }
+        return null;
+      };
+
+      const prevDate = new Date(Date.UTC(year, month, day - 1));
+      const nextDate = new Date(Date.UTC(year, month, day + 1));
+
+      if (cDay === 1 || cDay === 4) {
+        // Tagdienst
+        const relieves = findTourWithTypes(year, month, day, ['night_end']);
+        const relievedBy = findTourWithTypes(year, month, day, ['night_start']);
+        return { relieves, relievedBy };
+      }
+
+      if (cDay === 2 || cDay === 5) {
+        // Nachtdienst Beginn (Abend)
+        const relieves = findTourWithTypes(year, month, day, ['day']);
+        const relievedBy = findTourWithTypes(nextDate.getUTCFullYear(), nextDate.getUTCMonth(), nextDate.getUTCDate(), ['day']);
+        return { relieves, relievedBy };
+      }
+
+      if (cDay === 3 || cDay === 6) {
+        // Nachtdienst Ende (Morgen)
+        const relieves = findTourWithTypes(prevDate.getUTCFullYear(), prevDate.getUTCMonth(), prevDate.getUTCDate(), ['day']);
+        const relievedBy = findTourWithTypes(year, month, day, ['day']);
+        return { relieves, relievedBy };
+      }
+
+      return { relieves: null, relievedBy: null };
+    }
+
+    // Monatsansicht rendern
+    function renderCalendar() {
+      const monthLabelBtn = document.getElementById('monthLabelBtn');
+      const calendarBody = document.getElementById('calendarBody');
+      monthLabelBtn.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
+
+      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      const events = loadEvents();
+
+      const fragment = document.createDocumentFragment();
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateObj = new Date(currentYear, currentMonth, day);
+        const weekdayIdx = dateObj.getDay(); // 0 = So, 6 = Sa
+        const isWeekend = weekdayIdx === 0 || weekdayIdx === 6;
+        const isTodayAnchor = isAnchorDate(currentYear, currentMonth, day);
+        const dateKey = formatDateKey(currentYear, currentMonth, day);
+        const hasEvents = Array.isArray(events[dateKey]) && events[dateKey].length > 0;
+
+        // Zeilen-Container
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `calendar-grid w-full text-left focus:outline-none group ${isWeekend ? 'row-weekend' : ''}`;
+        row.setAttribute('aria-label', `${day}. ${MONTH_NAMES[currentMonth]} ${currentYear}, ${WEEKDAY_NAMES[weekdayIdx]}`);
+        row.addEventListener('click', () => openDayModal(currentYear, currentMonth, day));
+
+        // 1. Spalte: Datum-Pill
+        const datePill = document.createElement('div');
+        datePill.className = `pill-bg relative h-[42px] rounded-xl flex items-center justify-center text-[15px] font-medium transition group-active:scale-95 ${
+          isTodayAnchor
+            ? 'bg-[#2a1f16] border border-[#f97316] text-orange-400 font-semibold shadow-sm'
+            : 'bg-[#1d1d1f] text-zinc-100 group-hover:bg-[#262629]'
+        }`;
+        datePill.textContent = day;
+
+        if (hasEvents) {
+          const dot = document.createElement('span');
+          dot.className = 'absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#f97316] shadow';
+          dot.title = `${events[dateKey].length} private(r) Termin(e)`;
+          datePill.appendChild(dot);
+        }
+
+        // 2. Spalte: Wochentag-Pill
+        const weekdayPill = document.createElement('div');
+        weekdayPill.className = `pill-bg h-[42px] rounded-xl flex items-center justify-center text-[14.5px] px-2 truncate transition group-active:scale-[0.98] ${
+          isTodayAnchor
+            ? 'bg-[#2a1f16] border border-[#f97316]/80 text-orange-200 font-medium'
+            : isWeekend
+              ? 'bg-[#222226] text-zinc-200 group-hover:bg-[#2a2a2f]'
+              : 'bg-[#1d1d1f] text-zinc-100 group-hover:bg-[#262629]'
+        }`;
+        weekdayPill.textContent = WEEKDAY_NAMES[weekdayIdx];
+
+        row.appendChild(datePill);
+        row.appendChild(weekdayPill);
+
+        // 3.–6. Spalte: Tour 1, Tour 2, Tour 3, Tour 4
+        for (let tour = 1; tour <= 4; tour++) {
+          const def = getEffectiveShift(currentYear, currentMonth, day, tour);
+          const cell = document.createElement('div');
+          cell.className = 'relative h-[42px] flex items-center justify-center';
+
+          if (def.type === '24h') {
+            const tile = document.createElement('div');
+            tile.className = 'shift-24h w-full h-[38px] rounded-lg flex items-center justify-center relative';
+            tile.innerHTML = `<span class="text-[15px] font-extrabold text-white tracking-tight leading-none drop-shadow">24</span>`;
+            cell.appendChild(tile);
+          } else if (def.type === 'day') {
+            const tile = document.createElement('div');
+            tile.className = 'shift-day w-full h-[38px] rounded-lg flex items-center justify-center relative';
+            tile.innerHTML = SUN_ICON;
+            cell.appendChild(tile);
+          } else if (def.type === 'night') {
+            // Manueller Einzel-Nachtdienst
+            const tile = document.createElement('div');
+            tile.className = 'w-full h-[38px] rounded-lg bg-[#12508a] border border-sky-400/40 flex items-center justify-center relative';
+            tile.innerHTML = MOON_ICON;
+            cell.appendChild(tile);
+          } else if (def.type === 'night_start') {
+            // Obere Hälfte des durchgehenden 2-Tage-Nachtdienst-Balkens
+            const bar = document.createElement('div');
+            bar.className = 'shift-night-start w-full h-[46px] -mb-[4px] flex items-center justify-center relative';
+            // Mond-Icon genau auf der Grenze zur nächsten Zeile platzieren (außer am letzten Monatstag)
+            const moon = document.createElement('div');
+            if (day < daysInMonth) {
+              moon.className = 'night-moon-anchor';
+            } else {
+              moon.className = 'flex items-center justify-center';
+            }
+            moon.innerHTML = MOON_ICON;
+            bar.appendChild(moon);
+            cell.appendChild(bar);
+          } else if (def.type === 'night_end') {
+            // Untere Hälfte des durchgehenden 2-Tage-Nachtdienst-Balkens
+            const bar = document.createElement('div');
+            bar.className = 'shift-night-end w-full h-[46px] -mt-[4px] flex items-center justify-center relative';
+            // Falls der 1. Tag des Monats ein Nachtdienst-Ende ist, Mond hier mittig zeigen
+            if (day === 1) {
+              const moon = document.createElement('div');
+              moon.className = 'flex items-center justify-center';
+              moon.innerHTML = MOON_ICON;
+              bar.appendChild(moon);
+            }
+            cell.appendChild(bar);
+          } else {
+            // Frei: dezente, ruhige Zelle
+            const offDot = document.createElement('div');
+            offDot.className = 'w-1.5 h-1.5 rounded-full bg-zinc-800';
+            cell.appendChild(offDot);
+          }
+
+          // Kleiner Punkt oben rechts, wenn die Zelle manuell angepasst / getauscht wurde
+          if (def.isOverride) {
+            const ovDot = document.createElement('span');
+            ovDot.className = 'absolute top-1 right-1 w-2 h-2 rounded-full bg-white ring-1 ring-black/60 z-20';
+            ovDot.title = 'Manuell angepasst';
+            cell.appendChild(ovDot);
+          }
+
+          row.appendChild(cell);
+        }
+
+        fragment.appendChild(row);
+      }
+
+      calendarBody.innerHTML = '';
+      calendarBody.appendChild(fragment);
+    }
+
+    // Umschalter-Buttons aktualisieren
+    function updateViewSwitchUI() {
+      const gridHeaderRow = document.getElementById('gridHeaderRow');
+      const calendarBody = document.getElementById('calendarBody');
+      const tourDetailView = document.getElementById('tourDetailView');
+      const viewAllBtn = document.getElementById('viewAllBtn');
+      const switchBtns = document.querySelectorAll('.tour-switch-btn');
+
+      if (activeTourView === null) {
+        gridHeaderRow.classList.remove('hidden');
+        calendarBody.classList.remove('hidden');
+        tourDetailView.classList.add('hidden');
+        viewAllBtn.className = 'flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition bg-[#ea580c] text-white';
+        switchBtns.forEach(btn => {
+          btn.className = 'tour-switch-btn flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition text-zinc-300 hover:bg-white/5';
+        });
+      } else {
+        gridHeaderRow.classList.add('hidden');
+        calendarBody.classList.add('hidden');
+        tourDetailView.classList.remove('hidden');
+        viewAllBtn.className = 'flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition text-zinc-300 hover:bg-white/5';
+        switchBtns.forEach(btn => {
+          const t = Number(btn.getAttribute('data-switch-tour'));
+          btn.className = t === activeTourView
+            ? 'tour-switch-btn flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition bg-[#ea580c] text-white'
+            : 'tour-switch-btn flex-1 py-1.5 px-2 rounded-lg text-[11.5px] font-semibold transition text-zinc-300 hover:bg-white/5';
+        });
+      }
+    }
+
+    // Einzelansicht einer Tour öffnen
+    function openTourView(tourNumber, dayOverride = null) {
+      activeTourView = tourNumber;
+      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      if (dayOverride !== null) {
+        selectedTourDay = Math.min(Math.max(1, dayOverride), daysInMonth);
+      } else if (currentYear === 2026 && currentMonth === 11) {
+        selectedTourDay = 17;
+      } else {
+        selectedTourDay = Math.min(selectedTourDay, daysInMonth);
+      }
+      updateViewSwitchUI();
+      renderTourDetailView();
+    }
+
+    // Zurück zur Gesamtübersicht
+    function closeTourView() {
+      activeTourView = null;
+      updateViewSwitchUI();
+      renderCalendar();
+    }
+
+    // Apple-Karten-Einzelansicht rendern
+    function renderTourDetailView() {
+      if (activeTourView === null) return;
+      const tour = activeTourView;
+      const monthLabelBtn = document.getElementById('monthLabelBtn');
+      const monthText = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
+      monthLabelBtn.textContent = monthText;
+
+      document.getElementById('tourDetailTitle').textContent = `Tour ${tour}`;
+      document.getElementById('tourStripMonthHint').textContent = monthText;
+      document.getElementById('tourDayEventsHeading').textContent = `Termine & Infos für Tour ${tour}`;
+      document.getElementById('tourGeneralNotesHeading').textContent = `Allgemeine Notizen – Tour ${tour}`;
+
+      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      if (selectedTourDay > daysInMonth) selectedTourDay = 1;
+
+      const tourEvents = loadTourEvents(tour);
+      const strip = document.getElementById('tourCardsStrip');
+      strip.innerHTML = '';
+
+      let selectedCardEl = null;
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateObj = new Date(currentYear, currentMonth, day);
+        const wdShort = WEEKDAY_NAMES[dateObj.getDay()].slice(0, 2);
+        const def = getEffectiveShift(currentYear, currentMonth, day, tour);
+        const cDay = def.cDay;
+        const relief = getReliefInfo(currentYear, currentMonth, day, tour);
+        const dateKey = formatDateKey(currentYear, currentMonth, day);
+        const hasTourEvents = Array.isArray(tourEvents[dateKey]) && tourEvents[dateKey].length > 0;
+        const isSelected = day === selectedTourDay;
+
+        let iconBox = `<div class="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center text-xs font-semibold text-zinc-400">F</div>`;
+        let shortShiftLabel = 'Frei';
+        if (def.type === '24h') {
+          iconBox = `<div class="w-8 h-8 rounded-lg shift-24h flex items-center justify-center text-[13px] font-extrabold text-white">24</div>`;
+          shortShiftLabel = '24h';
+        } else if (def.type === 'day') {
+          iconBox = `<div class="w-8 h-8 rounded-lg shift-day flex items-center justify-center">${SUN_ICON}</div>`;
+          shortShiftLabel = 'Tag';
+        } else if (def.type === 'night' || def.type === 'night_start' || def.type === 'night_end') {
+          iconBox = `<div class="w-8 h-8 rounded-lg bg-[#12508a] flex items-center justify-center">${MOON_ICON}</div>`;
+          shortShiftLabel = def.type === 'night_start' ? 'Nacht 1' : (def.type === 'night_end' ? 'Nacht 2' : 'Nacht');
+        }
+
+        const reliefMini = def.isOverride
+          ? 'Angepasst'
+          : (relief.relieves
+            ? `löst ${relief.relieves.replace('Tour ', 'T')}`
+            : (relief.relievedBy ? `abg. ${relief.relievedBy.replace('Tour ', 'T')}` : 'Freier Tag'));
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `apple-card-item relative text-left bg-[#18181b] border border-white/10 rounded-2xl p-3 flex flex-col gap-2 ${isSelected ? 'is-selected' : ''}`;
+        card.innerHTML = `
+          ${hasTourEvents ? '<span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#f97316]"></span>' : ''}
+          ${def.isOverride ? '<span class="absolute top-2.5 right-6 w-2 h-2 rounded-full bg-purple-400" title="Manuell angepasst"></span>' : ''}
+          <div class="flex items-baseline justify-between gap-1">
+            <span class="text-lg font-bold text-white leading-none">${day}</span>
+            <span class="text-[11px] font-medium text-zinc-400">${wdShort}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            ${iconBox}
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-zinc-100 leading-tight">${shortShiftLabel}</div>
+              <div class="text-[10px] text-zinc-400 truncate">ZT ${cDay}</div>
+            </div>
+          </div>
+          <div class="text-[10px] text-zinc-400 border-t border-white/5 pt-1.5 truncate">${reliefMini}</div>
+        `;
+        card.addEventListener('click', () => {
+          selectedTourDay = day;
+          renderTourDetailView();
+        });
+
+        strip.appendChild(card);
+        if (isSelected) selectedCardEl = card;
+      }
+
+      if (selectedCardEl) {
+        requestAnimationFrame(() => {
+          selectedCardEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        });
+      }
+
+      // Ausgewählten Tag als Detail-Karte anzeigen
+      const selDateObj = new Date(currentYear, currentMonth, selectedTourDay);
+      const selWeekday = WEEKDAY_NAMES[selDateObj.getDay()];
+      const selDef = getEffectiveShift(currentYear, currentMonth, selectedTourDay, tour);
+      const selCycleDay = selDef.cDay;
+      const selRelief = getReliefInfo(currentYear, currentMonth, selectedTourDay, tour);
+      const selDateKey = formatDateKey(currentYear, currentMonth, selectedTourDay);
+
+      let selIconHtml = `<div class="w-11 h-11 rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center text-sm font-bold text-zinc-300 shrink-0">F</div>`;
+      let selBadgeClass = 'bg-zinc-800 text-zinc-300 border-zinc-700';
+      if (selDef.type === '24h') {
+        selIconHtml = `<div class="w-11 h-11 rounded-xl shift-24h flex items-center justify-center text-lg font-extrabold text-white shrink-0">24</div>`;
+        selBadgeClass = 'bg-purple-500/20 text-purple-200 border-purple-400/50';
+      } else if (selDef.type === 'day') {
+        selIconHtml = `<div class="w-11 h-11 rounded-xl shift-day flex items-center justify-center shrink-0">${SUN_ICON}</div>`;
+        selBadgeClass = 'bg-[#c99c2c]/20 text-amber-300 border-[#d99b1c]/50';
+      } else if (selDef.type === 'night' || selDef.type === 'night_start' || selDef.type === 'night_end') {
+        selIconHtml = `<div class="w-11 h-11 rounded-xl bg-[#12508a] flex items-center justify-center shrink-0">${MOON_ICON}</div>`;
+        selBadgeClass = 'bg-[#12508a]/30 text-sky-300 border-[#1d6bb5]/50';
+      }
+
+      const otherToursOptions = [1, 2, 3, 4]
+        .filter(t => t !== tour)
+        .map(t => `<button type="button" data-move-to-tour="${t}" class="move-tour-btn px-2.5 py-1.5 rounded-lg bg-[#27272a] hover:bg-purple-600/40 border border-white/10 text-[11px] font-semibold text-zinc-100 transition">→ T${t}</button>`)
+        .join('');
+
+      document.getElementById('tourSelectedDayCard').innerHTML = `
+        <div class="flex items-center gap-3">
+          ${selIconHtml}
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-[#f97316]">${selWeekday}</p>
+              <span class="text-[11px] font-medium px-2 py-0.5 rounded-full border ${selBadgeClass}">${selDef.label}</span>
+            </div>
+            <h3 class="text-lg font-bold text-white leading-tight">${selectedTourDay}. ${MONTH_NAMES[currentMonth]} ${currentYear}</h3>
+            <p class="text-xs text-zinc-400">Zyklustag ${selCycleDay} – ${selDef.detail}${selDef.isOverride ? ' (angepasst)' : ''}</p>
+          </div>
+        </div>
+        ${(selRelief.relieves || selRelief.relievedBy) ? `
+        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-white/5 text-xs">
+          <div class="bg-[#111113] rounded-xl px-3 py-2">
+            <span class="text-zinc-500 block text-[10px] uppercase tracking-wider">Löst ab</span>
+            <span class="text-zinc-100 font-semibold">${selRelief.relieves || '–'}</span>
+          </div>
+          <div class="bg-[#111113] rounded-xl px-3 py-2">
+            <span class="text-zinc-500 block text-[10px] uppercase tracking-wider">Abgelöst von</span>
+            <span class="text-zinc-100 font-semibold">${selRelief.relievedBy || '–'}</span>
+          </div>
+        </div>` : ''}
+        <!-- Bereich: Dienst anpassen / Schichttausch -->
+        <div class="pt-3 border-t border-white/10 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">Dienst anpassen / Schichttausch</span>
+            ${selDef.isOverride ? `<button type="button" id="tourResetOverrideBtn" class="text-[11px] font-semibold text-purple-300 hover:text-purple-200 underline">Zurücksetzen</button>` : ''}
+          </div>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button type="button" data-set-shift="day" class="set-shift-btn py-2 rounded-xl text-[11px] font-semibold border transition ${selDef.overrideType === 'day' ? 'bg-amber-500/30 border-amber-400 text-amber-200' : 'bg-[#111113] border-white/10 text-zinc-300 hover:border-amber-400/60'}">Tag</button>
+            <button type="button" data-set-shift="night" class="set-shift-btn py-2 rounded-xl text-[11px] font-semibold border transition ${selDef.overrideType === 'night' ? 'bg-sky-600/30 border-sky-400 text-sky-200' : 'bg-[#111113] border-white/10 text-zinc-300 hover:border-sky-400/60'}">Nacht</button>
+            <button type="button" data-set-shift="24h" class="set-shift-btn py-2 rounded-xl text-[11px] font-bold border transition ${selDef.overrideType === '24h' ? 'bg-purple-600 border-purple-300 text-white' : 'bg-[#111113] border-purple-500/40 text-purple-300 hover:bg-purple-600/20'}">24h</button>
+            <button type="button" data-set-shift="off" class="set-shift-btn py-2 rounded-xl text-[11px] font-semibold border transition ${selDef.overrideType === 'off' ? 'bg-zinc-600 border-zinc-400 text-white' : 'bg-[#111113] border-white/10 text-zinc-300 hover:border-zinc-400'}">Frei</button>
+          </div>
+          ${selDef.type !== 'off' ? `
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <span class="text-[11px] text-zinc-400">In Tour verschieben:</span>
+            <div class="flex items-center gap-1.5">${otherToursOptions}</div>
+          </div>` : ''}
+        </div>
+      `;
+
+      // Klick-Handler für Dienst anpassen / verschieben in der Einzelansicht
+      const resetBtn = document.getElementById('tourResetOverrideBtn');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+          setOverride(selDateKey, tour, 'standard');
+          renderTourDetailView();
+          renderCalendar();
+        });
+      }
+
+      document.querySelectorAll('#tourSelectedDayCard .set-shift-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const type = btn.getAttribute('data-set-shift');
+          setOverride(selDateKey, tour, type);
+          renderTourDetailView();
+          renderCalendar();
+        });
+      });
+
+      document.querySelectorAll('#tourSelectedDayCard .move-tour-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetTour = Number(btn.getAttribute('data-move-to-tour'));
+          moveShiftToTour(currentYear, currentMonth, selectedTourDay, tour, targetTour);
+          renderTourDetailView();
+          renderCalendar();
+        });
+      });
+
+      // Badge & Tagestermine für diese Tour rendern
+      document.getElementById('tourDayEventsDateBadge').textContent =
+        `${String(selectedTourDay).padStart(2, '0')}.${String(currentMonth + 1).padStart(2, '0')}.${currentYear}`;
+      renderTourDayEventsList(tour, selDateKey);
+
+      // Allgemeine Notizen laden
+      const notesInput = document.getElementById('tourGeneralNotesInput');
+      notesInput.value = loadTourGeneralNotes(tour);
+    }
+
+    function renderTourDayEventsList(tour, dateKey) {
+      const list = document.getElementById('tourDayEventsList');
+      const allTourEvents = loadTourEvents(tour);
+      const dayEvents = allTourEvents[dateKey] || [];
+
+      if (dayEvents.length === 0) {
+        list.innerHTML = `<p class="text-xs text-zinc-500 italic py-1">Noch keine Termine oder Infos für Tour ${tour} an diesem Tag.</p>`;
+        return;
+      }
+
+      list.innerHTML = '';
+      dayEvents.forEach((evt, index) => {
+        const item = document.createElement('div');
+        item.className = 'flex items-start justify-between gap-3 bg-[#222226] border border-white/5 rounded-xl px-3 py-2.5';
+        item.innerHTML = `
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              ${evt.time ? `<span class="text-[11px] font-semibold text-[#f97316] bg-orange-500/10 px-1.5 py-0.5 rounded">${escapeHtml(evt.time)}</span>` : ''}
+              <span class="text-sm font-medium text-white break-words">${escapeHtml(evt.title)}</span>
+            </div>
+            ${evt.note ? `<p class="text-xs text-zinc-400 mt-1 break-words">${escapeHtml(evt.note)}</p>` : ''}
+          </div>
+          <button type="button" data-tour-evt-index="${index}" aria-label="Eintrag löschen"
+                  class="delete-tour-event-btn text-zinc-500 hover:text-red-400 p-1 rounded-lg transition shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14H6L5 6m5 0V4h4v2"></path>
+            </svg>
+          </button>
+        `;
+        list.appendChild(item);
+      });
+
+      list.querySelectorAll('.delete-tour-event-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-tour-evt-index'));
+          const events = loadTourEvents(tour);
+          if (!events[dateKey]) return;
+          events[dateKey].splice(idx, 1);
+          if (events[dateKey].length === 0) delete events[dateKey];
+          saveTourEvents(tour, events);
+          renderTourDetailView();
+        });
+      });
+    }
+
+    // Bottom-Sheet Modal öffnen
+    function openDayModal(year, month, day) {
+      selectedDateKey = formatDateKey(year, month, day);
+      const dateObj = new Date(year, month, day);
+      const weekday = WEEKDAY_NAMES[dateObj.getDay()];
+
+      document.getElementById('modalWeekday').textContent = weekday;
+      document.getElementById('modalDateTitle').textContent = `${day}. ${MONTH_NAMES[month]} ${year}`;
+
+      // Touren-Übersicht rendern
+      const toursList = document.getElementById('modalToursList');
+      toursList.innerHTML = '';
+
+      for (let tour = 1; tour <= 4; tour++) {
+        const def = getEffectiveShift(year, month, day, tour);
+        const cDay = def.cDay;
+        const relief = getReliefInfo(year, month, day, tour);
+
+        let badgeClass = 'bg-zinc-800 text-zinc-300 border-zinc-700';
+        let iconHtml = '<span class="text-xs font-bold text-zinc-400">F</span>';
+
+        if (def.type === '24h') {
+          badgeClass = 'bg-purple-500/20 text-purple-200 border-purple-400/50';
+          iconHtml = `<div class="w-8 h-8 rounded-lg shift-24h flex items-center justify-center shrink-0 text-[13px] font-extrabold text-white">24</div>`;
+        } else if (def.type === 'day') {
+          badgeClass = 'bg-[#c99c2c]/20 text-amber-300 border-[#d99b1c]/50';
+          iconHtml = `<div class="w-8 h-8 rounded-lg shift-day flex items-center justify-center shrink-0">${SUN_ICON}</div>`;
+        } else if (def.type === 'night' || def.type === 'night_start' || def.type === 'night_end') {
+          badgeClass = 'bg-[#12508a]/30 text-sky-300 border-[#1d6bb5]/50';
+          iconHtml = `<div class="w-8 h-8 rounded-lg bg-[#12508a] flex items-center justify-center shrink-0">${MOON_ICON}</div>`;
+        } else {
+          iconHtml = `<div class="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0 text-xs font-semibold text-zinc-400">F</div>`;
+        }
+
+        const card = document.createElement('div');
+        card.className = 'bg-[#222226] border border-white/5 rounded-2xl p-3 flex flex-col gap-2';
+
+        let reliefHtml = '';
+        if (relief.relieves || relief.relievedBy) {
+          reliefHtml = `
+            <div class="pt-2 border-t border-white/5 grid grid-cols-2 gap-2 text-[11.5px]">
+              <div class="bg-[#18181b] rounded-lg px-2.5 py-1.5">
+                <span class="text-zinc-500 block text-[10px] uppercase tracking-wider">Löst ab</span>
+                <span class="text-zinc-200 font-medium">${relief.relieves || '–'}</span>
+              </div>
+              <div class="bg-[#18181b] rounded-lg px-2.5 py-1.5">
+                <span class="text-zinc-500 block text-[10px] uppercase tracking-wider">Abgelöst von</span>
+                <span class="text-zinc-200 font-medium">${relief.relievedBy || '–'}</span>
+              </div>
+            </div>
+          `;
+        }
+
+        const moveBtns = [1, 2, 3, 4]
+          .filter(t => t !== tour)
+          .map(t => `<button type="button" data-modal-move="${tour}:${t}" class="modal-move-btn px-2 py-1 rounded-lg bg-[#18181b] hover:bg-purple-600/40 border border-white/10 text-[10.5px] font-semibold text-zinc-200 transition">→ T${t}</button>`)
+          .join('');
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              ${iconHtml}
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-white text-[15px]">Tour ${tour}</span>
+                  <span class="text-[11px] font-medium px-2 py-0.5 rounded-full border ${badgeClass}">${def.label}</span>
+                  ${def.isOverride ? `<button type="button" data-modal-reset="${tour}" class="modal-reset-btn text-[10px] font-semibold text-purple-300 underline">Standard</button>` : ''}
+                </div>
+                <p class="text-xs text-zinc-400 mt-0.5">Zyklustag ${cDay} – ${def.detail}</p>
+              </div>
+            </div>
+          </div>
+          ${reliefHtml}
+          <div class="pt-2 border-t border-white/5 space-y-1.5">
+            <div class="grid grid-cols-4 gap-1">
+              <button type="button" data-modal-set="${tour}:day" class="modal-set-btn py-1.5 rounded-lg text-[10.5px] font-semibold border transition ${def.overrideType === 'day' ? 'bg-amber-500/30 border-amber-400 text-amber-200' : 'bg-[#18181b] border-white/10 text-zinc-300'}">Tag</button>
+              <button type="button" data-modal-set="${tour}:night" class="modal-set-btn py-1.5 rounded-lg text-[10.5px] font-semibold border transition ${def.overrideType === 'night' ? 'bg-sky-600/30 border-sky-400 text-sky-200' : 'bg-[#18181b] border-white/10 text-zinc-300'}">Nacht</button>
+              <button type="button" data-modal-set="${tour}:24h" class="modal-set-btn py-1.5 rounded-lg text-[10.5px] font-bold border transition ${def.overrideType === '24h' ? 'bg-purple-600 border-purple-300 text-white' : 'bg-[#18181b] border-purple-500/40 text-purple-300'}">24h</button>
+              <button type="button" data-modal-set="${tour}:off" class="modal-set-btn py-1.5 rounded-lg text-[10.5px] font-semibold border transition ${def.overrideType === 'off' ? 'bg-zinc-600 border-zinc-400 text-white' : 'bg-[#18181b] border-white/10 text-zinc-300'}">Frei</button>
+            </div>
+            ${def.type !== 'off' ? `
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10.5px] text-zinc-500">Verschieben:</span>
+              <div class="flex items-center gap-1">${moveBtns}</div>
+            </div>` : ''}
+          </div>
+        `;
+
+        toursList.appendChild(card);
+      }
+
+      // Modal-Aktionen für Dienst anpassen / verschieben verdrahten
+      toursList.querySelectorAll('.modal-set-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const [tStr, type] = btn.getAttribute('data-modal-set').split(':');
+          setOverride(selectedDateKey, Number(tStr), type);
+          renderCalendar();
+          if (activeTourView !== null) renderTourDetailView();
+          openDayModal(year, month, day);
+        });
+      });
+
+      toursList.querySelectorAll('.modal-reset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setOverride(selectedDateKey, Number(btn.getAttribute('data-modal-reset')), 'standard');
+          renderCalendar();
+          if (activeTourView !== null) renderTourDetailView();
+          openDayModal(year, month, day);
+        });
+      });
+
+      toursList.querySelectorAll('.modal-move-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const [srcStr, dstStr] = btn.getAttribute('data-modal-move').split(':');
+          moveShiftToTour(year, month, day, Number(srcStr), Number(dstStr));
+          renderCalendar();
+          if (activeTourView !== null) renderTourDetailView();
+          openDayModal(year, month, day);
+        });
+      });
+
+      // Private Termine rendern
+      renderModalEvents();
+
+      // Modal einblenden
+      const modal = document.getElementById('dayModal');
+      const backdrop = document.getElementById('modalBackdrop');
+      const panel = document.getElementById('modalPanel');
+
+      modal.classList.remove('hidden');
+      modal.setAttribute('aria-hidden', 'false');
+      requestAnimationFrame(() => {
+        backdrop.classList.remove('opacity-0');
+        panel.classList.remove('translate-y-full');
+      });
+    }
+
+    // Bottom-Sheet Modal schließen
+    function closeDayModal() {
+      const modal = document.getElementById('dayModal');
+      const backdrop = document.getElementById('modalBackdrop');
+      const panel = document.getElementById('modalPanel');
+
+      backdrop.classList.add('opacity-0');
+      panel.classList.add('translate-y-full');
+
+      setTimeout(() => {
+        modal.classList.add('hidden');
+        modal.setAttribute('aria-hidden', 'true');
+      }, 240);
+    }
+
+    // Private Termine im Modal anzeigen
+    function renderModalEvents() {
+      const list = document.getElementById('modalEventsList');
+      const events = loadEvents();
+      const dayEvents = events[selectedDateKey] || [];
+
+      if (dayEvents.length === 0) {
+        list.innerHTML = `<p class="text-xs text-zinc-500 italic py-1">Keine privaten Termine für diesen Tag.</p>`;
+        return;
+      }
+
+      list.innerHTML = '';
+      dayEvents.forEach((evt, index) => {
+        const item = document.createElement('div');
+        item.className = 'flex items-start justify-between gap-3 bg-[#222226] border border-white/5 rounded-xl px-3 py-2.5';
+        item.innerHTML = `
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              ${evt.time ? `<span class="text-[11px] font-semibold text-[#f97316] bg-orange-500/10 px-1.5 py-0.5 rounded">${escapeHtml(evt.time)}</span>` : ''}
+              <span class="text-sm font-medium text-white break-words">${escapeHtml(evt.title)}</span>
+            </div>
+            ${evt.note ? `<p class="text-xs text-zinc-400 mt-1 break-words">${escapeHtml(evt.note)}</p>` : ''}
+          </div>
+          <button type="button" data-index="${index}" aria-label="Termin löschen"
+                  class="delete-event-btn text-zinc-500 hover:text-red-400 p-1 rounded-lg transition shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14H6L5 6m5 0V4h4v2"></path>
+            </svg>
+          </button>
+        `;
+        list.appendChild(item);
+      });
+
+      list.querySelectorAll('.delete-event-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-index'));
+          deleteEvent(idx);
+        });
+      });
+    }
+
+    // Neuen Termin speichern
+    function addEvent(title, time, note) {
+      if (!selectedDateKey || !title.trim()) return;
+      const events = loadEvents();
+      if (!events[selectedDateKey]) {
+        events[selectedDateKey] = [];
+      }
+      events[selectedDateKey].push({
+        title: title.trim(),
+        time: time ? time.trim() : '',
+        note: note ? note.trim() : ''
+      });
+      // Nach Uhrzeit sortieren (Termine ohne Zeit zuerst/zuletzt)
+      events[selectedDateKey].sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+      saveEvents(events);
+      renderModalEvents();
+      renderCalendar();
+    }
+
+    // Termin löschen
+    function deleteEvent(index) {
+      if (!selectedDateKey) return;
+      const events = loadEvents();
+      if (!events[selectedDateKey]) return;
+      events[selectedDateKey].splice(index, 1);
+      if (events[selectedDateKey].length === 0) {
+        delete events[selectedDateKey];
+      }
+      saveEvents(events);
+      renderModalEvents();
+      renderCalendar();
+    }
+
+    // Einfaches HTML-Escaping gegen XSS
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // Event Listener initialisieren
+    document.getElementById('prevMonthBtn').addEventListener('click', () => {
+      currentMonth--;
+      if (currentMonth < 0) {
+        currentMonth = 11;
+        currentYear--;
+      }
+      if (activeTourView !== null) {
+        selectedTourDay = 1;
+        renderTourDetailView();
+      } else {
+        renderCalendar();
+      }
+    });
+
+    document.getElementById('nextMonthBtn').addEventListener('click', () => {
+      currentMonth++;
+      if (currentMonth > 11) {
+        currentMonth = 0;
+        currentYear++;
+      }
+      if (activeTourView !== null) {
+        selectedTourDay = 1;
+        renderTourDetailView();
+      } else {
+        renderCalendar();
+      }
+    });
+
+    const goToReferenceMonth = () => {
+      currentYear = 2026;
+      currentMonth = 11;
+      if (activeTourView !== null) {
+        selectedTourDay = 17;
+        renderTourDetailView();
+      } else {
+        renderCalendar();
+      }
+    };
+
+    document.getElementById('todayBtn').addEventListener('click', goToReferenceMonth);
+    document.getElementById('monthLabelBtn').addEventListener('click', goToReferenceMonth);
+
+    // Tour-Einzelansicht öffnen (Spaltenköpfe 1–4 & Umschalter)
+    document.querySelectorAll('.tour-header-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        openTourView(Number(btn.getAttribute('data-open-tour')));
+      });
+    });
+
+    document.querySelectorAll('.tour-switch-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        openTourView(Number(btn.getAttribute('data-switch-tour')));
+      });
+    });
+
+    document.getElementById('viewAllBtn').addEventListener('click', closeTourView);
+    document.getElementById('backToAllBtn').addEventListener('click', closeTourView);
+
+    // Neuen Termin in der Tour-Einzelansicht speichern
+    document.getElementById('tourAddEventForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (activeTourView === null) return;
+      const titleInput = document.getElementById('tourEventTitleInput');
+      const timeInput = document.getElementById('tourEventTimeInput');
+      const noteInput = document.getElementById('tourEventNoteInput');
+      const title = titleInput.value.trim();
+      if (!title) return;
+
+      const dateKey = formatDateKey(currentYear, currentMonth, selectedTourDay);
+      const events = loadTourEvents(activeTourView);
+      if (!events[dateKey]) events[dateKey] = [];
+      events[dateKey].push({
+        title,
+        time: timeInput.value ? timeInput.value.trim() : '',
+        note: noteInput.value ? noteInput.value.trim() : ''
+      });
+      events[dateKey].sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+      saveTourEvents(activeTourView, events);
+
+      titleInput.value = '';
+      timeInput.value = '';
+      noteInput.value = '';
+      titleInput.blur();
+      renderTourDetailView();
+    });
+
+    // Allgemeine Notizen automatisch speichern (mit kurzem Feedback)
+    let notesSaveTimer = null;
+    document.getElementById('tourGeneralNotesInput').addEventListener('input', (e) => {
+      if (activeTourView === null) return;
+      saveTourGeneralNotes(activeTourView, e.target.value);
+      const badge = document.getElementById('tourNotesSavedBadge');
+      badge.classList.remove('opacity-0');
+      clearTimeout(notesSaveTimer);
+      notesSaveTimer = setTimeout(() => badge.classList.add('opacity-0'), 1400);
+    });
+
+    document.getElementById('closeModalBtn').addEventListener('click', closeDayModal);
+    document.getElementById('modalBackdrop').addEventListener('click', closeDayModal);
+
+    document.getElementById('addEventForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const titleInput = document.getElementById('eventTitleInput');
+      const timeInput = document.getElementById('eventTimeInput');
+      const noteInput = document.getElementById('eventNoteInput');
+
+      addEvent(titleInput.value, timeInput.value, noteInput.value);
+      titleInput.value = '';
+      timeInput.value = '';
+      noteInput.value = '';
+      titleInput.blur();
+    });
+
+    // ESC schließt das Modal (hilfreich auf Desktop)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeDayModal();
+    });
+
+    // Initiales Rendern
+    updateViewSwitchUI();
+    renderCalendar();
+  </script>
+</body>
+</html>
